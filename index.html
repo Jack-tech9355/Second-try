@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GyanKosh - Aapka Apna Wikipedia</title>
+    <!-- Tailwind CSS for Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- React & Babel for Browser Rendering -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase Configuration (Global environment variables)
+        const firebaseConfig = JSON.parse(window.__firebase_config || '{}');
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = window.__app_id || 'wiki-github-host';
+
+        window.firebaseTools = { auth, db, appId, collection, addDoc, onSnapshot, doc, getDoc, signInAnonymously, onAuthStateChanged };
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Devanagari:wght@400;700&family=Noto+Sans+Devanagari:wght@300;400;700&display=swap');
+        body { font-family: 'Noto Sans Devanagari', sans-serif; }
+        .serif-hindi { font-family: 'Noto Serif Devanagari', serif; }
+    </style>
+</head>
+<body class="bg-slate-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        const ADMIN_PASSWORD = "1142110";
+
+        function App() {
+            const [user, setUser] = useState(null);
+            const [view, setView] = useState('home');
+            const [articles, setArticles] = useState([]);
+            const [selectedArticle, setSelectedArticle] = useState(null);
+            const [searchTerm, setSearchTerm] = useState('');
+            const [loading, setLoading] = useState(true);
+            const [isAdminAuth, setIsAdminAuth] = useState(false);
+            const [passInput, setPassInput] = useState('');
+
+            // Form States
+            const [title, setTitle] = useState('');
+            const [content, setContent] = useState('');
+            const [cat, setCat] = useState('General');
+
+            const { auth, db, appId, collection, addDoc, onSnapshot, signInAnonymously, onAuthStateChanged } = window.firebaseTools;
+
+            useEffect(() => {
+                signInAnonymously(auth).catch(console.error);
+                onAuthStateChanged(auth, (u) => {
+                    setUser(u);
+                    setLoading(false);
+                });
+            }, []);
+
+            useEffect(() => {
+                if (!user) return;
+                const ref = collection(db, 'artifacts', appId, 'public', 'data', 'articles');
+                const unsub = onSnapshot(ref, (snap) => {
+                    const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    data.sort((a, b) => b.timestamp - a.timestamp);
+                    setArticles(data);
+                });
+                return unsub;
+            }, [user]);
+
+            const handleLogin = () => {
+                if (passInput === ADMIN_PASSWORD) {
+                    setIsAdminAuth(true);
+                    setView('admin');
+                } else {
+                    alert("Galat Password!");
+                }
+            };
+
+            const handlePost = async (e) => {
+                e.preventDefault();
+                try {
+                    const ref = collection(db, 'artifacts', appId, 'public', 'data', 'articles');
+                    await addDoc(ref, {
+                        title, content, category: cat,
+                        timestamp: Date.now(),
+                        author: user.uid
+                    });
+                    setTitle(''); setContent(''); setView('home');
+                    alert("Article Live Ho Gaya!");
+                } catch (err) { alert(err.message); }
+            };
+
+            if (loading) return (
+                <div className="h-screen flex items-center justify-center">
+                    <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-blue-600"></div>
+                </div>
+            );
+
+            return (
+                <div className="min-h-screen">
+                    {/* Header */}
+                    <nav className="bg-white border-b p-4 sticky top-0 z-50 shadow-sm flex justify-between items-center">
+                        <div onClick={() => setView('home')} className="flex items-center gap-2 cursor-pointer">
+                            <div className="bg-blue-600 text-white p-1 rounded">W</div>
+                            <span className="font-bold text-xl tracking-tighter">GYAN<span className="text-blue-600">KOSH</span></span>
+                        </div>
+                        <button 
+                            onClick={() => isAdminAuth ? setView('admin') : setView('login')}
+                            className="text-sm font-bold bg-slate-100 px-4 py-2 rounded-full hover:bg-slate-200"
+                        >
+                            Admin Login
+                        </button>
+                    </nav>
+
+                    <main className="max-w-4xl mx-auto p-4 py-8">
+                        {view === 'home' && (
+                            <div className="space-y-6">
+                                <div className="text-center py-6">
+                                    <h1 className="text-3xl font-bold serif-hindi">Aapka Apna Wikipedia</h1>
+                                    <p className="text-slate-500">Unique subjects par naya gyan dhoondein</p>
+                                </div>
+                                <input 
+                                    type="text" 
+                                    placeholder="Khojein..." 
+                                    className="w-full p-4 rounded-2xl border shadow-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                />
+                                <div className="grid gap-4 md:grid-cols-2">
+                                    {articles.filter(a => a.title.toLowerCase().includes(searchTerm.toLowerCase())).map(a => (
+                                        <div key={a.id} onClick={() => {setSelectedArticle(a); setView('article');}} className="bg-white p-6 rounded-2xl border hover:shadow-lg cursor-pointer transition">
+                                            <span className="text-xs font-bold text-blue-600 uppercase">{a.category}</span>
+                                            <h3 className="text-xl font-bold mt-1 line-clamp-1">{a.title}</h3>
+                                            <p className="text-slate-500 text-sm mt-2 line-clamp-2">{a.content}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'login' && (
+                            <div className="max-w-sm mx-auto bg-white p-8 rounded-3xl shadow-xl text-center border mt-10">
+                                <h2 className="text-2xl font-bold mb-4">Admin Access</h2>
+                                <input 
+                                    type="password" 
+                                    placeholder="Password Daalein" 
+                                    className="w-full p-3 border rounded-xl mb-4 text-center"
+                                    onChange={e => setPassInput(e.target.value)}
+                                />
+                                <button onClick={handleLogin} className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold">Unlock</button>
+                            </div>
+                        )}
+
+                        {view === 'admin' && (
+                            <div className="bg-white p-6 rounded-3xl shadow border">
+                                <h2 className="text-2xl font-bold mb-6">Naya Article Likhein</h2>
+                                <form onSubmit={handlePost} className="space-y-4">
+                                    <input type="text" placeholder="Subject Title" className="w-full p-4 border rounded-xl" required value={title} onChange={e => setTitle(e.target.value)} />
+                                    <select className="w-full p-4 border rounded-xl" value={cat} onChange={e => setCat(e.target.value)}>
+                                        <option value="Science">Vigyan</option>
+                                        <option value="History">Itihas</option>
+                                        <option value="Tech">Tech</option>
+                                        <option value="General">General</option>
+                                    </select>
+                                    <textarea placeholder="Pura lekh yahan likhein..." className="w-full p-4 border rounded-xl h-64" required value={content} onChange={e => setContent(e.target.value)}></textarea>
+                                    <button type="submit" className="w-full bg-blue-600 text-white py-4 rounded-xl font-bold">Publish Karein</button>
+                                </form>
+                            </div>
+                        )}
+
+                        {view === 'article' && selectedArticle && (
+                            <div className="bg-white p-8 rounded-3xl shadow border animate-in fade-in">
+                                <button onClick={() => setView('home')} className="text-blue-600 font-bold mb-6">← Waapas</button>
+                                <h1 className="text-4xl font-bold serif-hindi border-b pb-4 mb-6">{selectedArticle.title}</h1>
+                                <div className="text-lg leading-relaxed whitespace-pre-wrap">{selectedArticle.content}</div>
+                                <div className="mt-10 pt-4 border-t text-slate-400 text-xs flex justify-between">
+                                    <span>Varg: {selectedArticle.category}</span>
+                                    <span>Date: {new Date(selectedArticle.timestamp).toLocaleDateString()}</span>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    <footer className="p-10 text-center text-slate-400 text-sm">
+                        &copy; 2026 GyanKosh Hindi Wikipedia
+                    </footer>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
+
